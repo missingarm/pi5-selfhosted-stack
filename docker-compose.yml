@@ -1,0 +1,186 @@
+# pi5-selfhosted-stack
+# Self-hosted services for a Raspberry Pi 5 (arm64), with data on an encrypted btrfs NAS.
+#
+#   docker compose --profile core up -d            # cloud, passwords, automation
+#   docker compose --profile core --profile media up -d
+#
+# Services bind to ${BIND_IP}. Use 0.0.0.0 for LAN + tailnet, or set it to the
+# Pi's tailnet IP to keep everything off the LAN.
+
+x-common: &common
+  restart: unless-stopped
+  environment: &tz
+    TZ: ${TZ}
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-lsio: &lsio
+  <<: *common
+  environment:
+    TZ: ${TZ}
+    PUID: ${PUID}
+    PGID: ${PGID}
+
+services:
+  # ---------------- core ----------------
+  nextcloud-db:
+    <<: *common
+    image: mariadb:11
+    container_name: nextcloud-db
+    profiles: [core]
+    command: --transaction-isolation=READ-COMMITTED --binlog-format=ROW
+    environment:
+      TZ: ${TZ}
+      MARIADB_ROOT_PASSWORD: ${NEXTCLOUD_DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD: ${NEXTCLOUD_DB_PASSWORD}
+    volumes:
+      - ${NAS_ROOT}/nextcloud/db:/var/lib/mysql
+    networks: [nextcloud]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  nextcloud:
+    <<: *common
+    image: nextcloud:stable-apache
+    container_name: nextcloud
+    profiles: [core]
+    depends_on:
+      nextcloud-db: { condition: service_healthy }
+    environment:
+      TZ: ${TZ}
+      MYSQL_HOST: nextcloud-db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: ${NEXTCLOUD_DB_PASSWORD}
+      NEXTCLOUD_TRUSTED_DOMAINS: nextcloud.${BASE_DOMAIN} ${LAN_HOSTNAME}
+      # Running behind Caddy on the edge VPS
+      TRUSTED_PROXIES: ${EDGE_TAILNET_IP}
+      OVERWRITEPROTOCOL: https
+      OVERWRITEHOST: nextcloud.${BASE_DOMAIN}
+      PHP_UPLOAD_LIMIT: 10G
+      PHP_MEMORY_LIMIT: 1G
+    volumes:
+      - ${NAS_ROOT}/nextcloud/html:/var/www/html
+    ports:
+      - "${BIND_IP}:8080:80"
+    networks: [nextcloud]
+
+  vaultwarden:
+    <<: *common
+    image: vaultwarden/server:latest
+    container_name: vaultwarden
+    profiles: [core]
+    environment:
+      TZ: ${TZ}
+      DOMAIN: https://vault.${BASE_DOMAIN}
+      SIGNUPS_ALLOWED: "false"          # create your account first, then keep this false
+      INVITATIONS_ALLOWED: "false"
+      SHOW_PASSWORD_HINT: "false"
+      ADMIN_TOKEN: ${VAULTWARDEN_ADMIN_TOKEN}
+    volumes:
+      - ${NAS_ROOT}/vaultwarden:/data
+    ports:
+      - "${BIND_IP}:8081:80"
+
+  n8n:
+    <<: *common
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION}
+    container_name: n8n
+    profiles: [core]
+    environment:
+      TZ: ${TZ}
+      GENERIC_TIMEZONE: ${TZ}
+      N8N_HOST: n8n.${BASE_DOMAIN}
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://n8n.${BASE_DOMAIN}/
+      N8N_PROXY_HOPS: "1"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_RUNNERS_ENABLED: "true"
+    volumes:
+      - ${APP_ROOT}/n8n:/home/node/.n8n
+    ports:
+      - "${BIND_IP}:5678:5678"
+    # Private helper services join this network so only n8n can reach them
+    networks: [default, automation]
+
+  # ---------------- media ----------------
+  jellyfin:
+    <<: *common
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    profiles: [media]
+    user: "${PUID}:${PGID}"
+    volumes:
+      - ${APP_ROOT}/jellyfin/config:/config
+      - ${APP_ROOT}/jellyfin/cache:/cache
+      - ${NAS_ROOT}/media:/media:ro
+    ports:
+      - "${BIND_IP}:8096:8096"
+    devices:
+      - /dev/dri:/dev/dri               # Pi 5 V4L2/DRM; remove if not present
+
+  overseerr:
+    <<: *lsio
+    image: lscr.io/linuxserver/overseerr:latest
+    container_name: overseerr
+    profiles: [media]
+    volumes:
+      - ${APP_ROOT}/overseerr:/config
+    ports:
+      - "${BIND_IP}:5055:5055"
+
+  sonarr:
+    <<: *lsio
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    profiles: [media]
+    volumes:
+      - ${APP_ROOT}/sonarr:/config
+      - ${NAS_ROOT}/media:/data
+    ports:
+      - "${BIND_IP}:8989:8989"
+
+  radarr:
+    <<: *lsio
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    profiles: [media]
+    volumes:
+      - ${APP_ROOT}/radarr:/config
+      - ${NAS_ROOT}/media:/data
+    ports:
+      - "${BIND_IP}:7878:7878"
+
+  prowlarr:
+    <<: *lsio
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    profiles: [media]
+    volumes:
+      - ${APP_ROOT}/prowlarr:/config
+    ports:
+      - "${BIND_IP}:9696:9696"
+
+  bazarr:
+    <<: *lsio
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    profiles: [media]
+    volumes:
+      - ${APP_ROOT}/bazarr:/config
+      - ${NAS_ROOT}/media:/data
+    ports:
+      - "${BIND_IP}:6767:6767"
+
+networks:
+  default:
+  nextcloud:
+  automation:
+    internal: true                      # no internet, no published ports
