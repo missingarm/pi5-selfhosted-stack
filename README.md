@@ -2,7 +2,7 @@
 
 **A Raspberry Pi 5 home server: your own cloud, password manager, automation and media, with every byte of data on an encrypted multi-disk NAS.**
 
-Pairs with [tailnet-edge-gateway](https://github.com/Alh1nai/tailnet-edge-gateway), which publishes these services to the internet through a VPS so nothing is port-forwarded at home.
+Pairs with [tailnet-edge-gateway](https://github.com/missingarm/tailnet-edge-gateway), which publishes these services to the internet through a VPS so nothing is port-forwarded at home.
 
 ```mermaid
 flowchart TB
@@ -26,7 +26,7 @@ flowchart TB
 ## Highlights
 
 - **Encryption at rest that's actually enforced.** Each NAS disk is LUKS-encrypted and pooled with btrfs (zstd compression). The passphrase is never stored on the device. After a reboot you run `unlock-nas.sh` by hand.
-- **No silent data forks.** The empty mountpoint is made immutable (`chattr +i`). If Docker restarts containers before the NAS is unlocked, they fail loudly instead of creating a fresh, empty Nextcloud or vault on the root disk. (Uses [luks-btrfs-nas](https://github.com/Alh1nai/luks-btrfs-nas).)
+- **No silent data forks.** The empty mountpoint is made immutable (`chattr +i`). If Docker restarts containers before the NAS is unlocked, they fail loudly instead of creating a fresh, empty Nextcloud or vault on the root disk. (Uses [luks-btrfs-nas](https://github.com/missingarm/luks-btrfs-nas).)
 - **Encrypted off-site backups.** A nightly restic job dumps MariaDB consistently, snapshots Vaultwarden, encrypts on the Pi, and ships ciphertext over SFTP. Retention is 7 daily / 4 weekly / 6 monthly, with a partial `restic check` after every run.
 - **Network segmentation.** Private helper containers attach to an `internal: true` Docker network that only n8n can reach. They have no published ports and no internet access.
 - **Proxy-aware.** Nextcloud trusts `X-Forwarded-*` from the edge VPS's tailnet IP only. n8n is set with `N8N_PROXY_HOPS=1`.
@@ -45,11 +45,11 @@ flowchart TB
 
 ## Deploy
 
-**1. Prepare the encrypted NAS** (one time, **destroys data on those disks**) with [luks-btrfs-nas](https://github.com/Alh1nai/luks-btrfs-nas). In `/etc/nas.conf`, set `STACK_DIR=/opt/pi5-selfhosted-stack` and `STACK_PROFILES="--profile core --profile media"` so unlocking also starts this stack.
+**1. Prepare the encrypted NAS** (one time, **destroys data on those disks**) with [luks-btrfs-nas](https://github.com/missingarm/luks-btrfs-nas). In `/etc/nas.conf`, set `STACK_DIR=/opt/pi5-selfhosted-stack` and `STACK_PROFILES="--profile core --profile media"` so unlocking also starts this stack.
 
 **2. Clone and configure:**
 ```bash
-sudo git clone https://github.com/Alh1nai/pi5-selfhosted-stack /opt/pi5-selfhosted-stack
+sudo git clone https://github.com/missingarm/pi5-selfhosted-stack /opt/pi5-selfhosted-stack
 cd /opt/pi5-selfhosted-stack
 cp .env.example .env && nano .env              # generate secrets: openssl rand -base64 32
 ```
@@ -91,6 +91,10 @@ An untested backup is not a backup. Do this once a quarter.
 ├── .env.example
 └── scripts/backup/   backup.sh · systemd/stack-backup.{service,timer}
 ```
+
+## Credits
+
+Maintained by [@missingarm](https://github.com/missingarm), with contributions from [@Alh1nai](https://github.com/Alh1nai). Part of the [homelab](https://github.com/missingarm/homelab).
 
 ## License
 
