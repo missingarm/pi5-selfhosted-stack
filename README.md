@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/banner.svg" alt="pi5-selfhosted-stack: Jellyfin, Seerr, Nextcloud, Vaultwarden and n8n on a Raspberry Pi 5" width="100%"></p>
+
 # pi5-selfhosted-stack
 
 **A Raspberry Pi 5 home server: your own cloud, password manager, automation and media, with every byte of data on an encrypted multi-disk NAS.**
